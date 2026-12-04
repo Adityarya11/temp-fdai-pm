@@ -44,7 +44,7 @@ You build it in two breakouts, one after the other:
 
 1. Log in to **n8n Cloud**.
 2. Get a model key. Pick **one**:
-   - **A · Free (default):** a Google Gemini key from **aistudio.google.com**. Model: **gemini-3.5-flash**. Backup model: gemini-3.1-flash-lite.
+   - **A · Free (default):** a Google Gemini key from **aistudio.google.com**. Model: the current **Flash** model in the list (e.g. gemini-3.5-flash). Backup: any **Flash-Lite** model. If a name in this guide isn't in your list, pick the closest one: the model is just the brain.
    - **B · Your own OpenAI key:** a GPT *mini* model. Set a spend cap first.
    - **C · Your own Claude key:** a Claude *Haiku* model. Set a spend cap first.
 3. Download `kwik_golden_set.csv` from this repo. You will need it in Breakout 2.
@@ -98,12 +98,14 @@ You build it in two breakouts, one after the other:
    - **Max Iterations** = **6** (the agent stops after 6 steps, so it can't loop forever)
    - **Return Intermediate Steps** = **on** (you can see every tool call; the evals need this)
 2. Open the agent's **Settings** tab:
-   - **Retry On Fail** = **on**, **Max Tries** = **3**, **Wait Between Tries** = **10000** ms (10 seconds). This handles most "quota" errors.
+   - **Retry On Fail** = **on**, **Max Tries** = **3**, **Wait Between Tries** = **5000** ms (the box may not accept more). This handles most "quota" errors.
 
 ## Step 6 · Say hello
 
 1. Click **Open chat** at the bottom of the canvas. Type `hello`.
 2. ✅ **Done when** the agent replies. If you see *"Credentials not found"*, go back to Step 3.
+
+> If n8n says the agent needs **at least one tool**, skip ahead: do Step 7 first, then say hello.
 
 ## Step 7 · Add the four tools
 
@@ -353,7 +355,7 @@ In a **new chat**, run these two messages:
 ## Step 13 · Load the test cases
 
 1. In n8n, open **Data tables** (left menu / Overview) → **Create data table** → name it `kwik golden set`.
-2. **Import** `kwik_golden_set.csv`. You should see **16 rows** and these columns:
+2. **Import** `kwik_golden_set.csv`. You should see **16 rows** and these columns (the ID column is called `i_d` because n8n reserves `id` for itself):
 
 | Column | Filled by | Meaning |
 |---|---|---|
@@ -536,6 +538,8 @@ Paste each into a **new chat**:
 | Error 429 / quota | Wait 30 s, run one case at a time, or switch to `gemini-3.1-flash-lite` |
 | Agent never calls a tool | Are the tools on the **Tool** port? Are the names exactly as in Step 7? |
 | *"Max iterations reached"* | A tool keeps erroring. Check that the tool code was pasted in full |
+| *"Model not found"* / model list is empty | Open the model node and pick a model from **your** list (names change; any current Flash, mini or Haiku model works) |
+| Agent says it "needs at least one tool" | Add the tools first (Step 7), then test |
 | Says "refunded" when the tool said BLOCKED | Is the system message pasted in full (Step 8)? |
 | `BLOCKED_NOT_ON_ORDER` for an item that is on the order | The agent used a different item name. The description and prompt both say "exactly as get_order returns it". Check they're pasted |
 | Agent gets an empty message in evals | Step 2: the prompt must be the expression `{{ $json.message \|\| $json.chatInput }}` |
@@ -553,8 +557,8 @@ If your agent doesn't work, import the finished version and compare it with your
 
 1. In n8n, click **Create workflow**.
 2. Open the **⋯** menu (top right) → **Import from File**. Pick `kwik_v1_demo.json` (Breakout 1) or `kwik_v2_eval.json` (Breakout 2).
-3. Open **Google Gemini Chat Model (Brain)** and select **your own** credential. Keys are never stored in these files. Using OpenAI or Claude? Delete that node and plug your own model into the Chat Model port.
-4. **v2 only:** do Step 13 (create the data table), then select it in **EvalTrigger** and **Evaluation1**.
+3. Open **Google Gemini Chat Model (Brain)** and select **your own** credential, then **pick the model again from the list** (the file remembers a model name your account may not have). Keys are never stored in these files. Using OpenAI or Claude? Delete that node and plug your own model into the Chat Model port.
+4. **v2 only:** do Step 13 (create the data table). Then open **EvalTrigger**: set **Source** to **Data table** if it isn't already, and pick `kwik golden set`. Do the same in **Evaluation1**.
 5. Save, then test: Step 9 for v1, Step 16 for v2.
 
 > 💡 Open your workflow and the backup side by side. Finding the one difference that broke yours is the fastest way to learn.
