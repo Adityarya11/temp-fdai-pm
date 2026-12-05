@@ -476,6 +476,8 @@ Chat Trigger ───────────────┐
                             ▼
 EvalTrigger → Wait (rate limit) → AI Agent → Evaluation → Score → Evaluation1 → Evaluation2
 ```
+<img width="1801" height="602" alt="image" src="https://github.com/user-attachments/assets/6cbed6a8-cf05-44fd-8a4f-f8337f76e1d0" />
+
 
 Your Chat Trigger stays connected. The agent now has two ways in: **chat** (you) and **eval** (the test table).
 
