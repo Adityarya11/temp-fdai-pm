@@ -67,7 +67,7 @@ You build it in two breakouts, one after the other:
 3. In the **Prompt (User Message)** box, switch to **Expression** and paste:
 
 ```text
-{{ $json.test_prompts || $json.chatInput }}
+{{ $json.test_prompts || $json.message || $json.chatInput }}
 ```
 
 > This lets the agent read messages from the chat now **and** from the `test_prompts` column of the test table in Breakout 2.
@@ -430,7 +430,17 @@ const expected = String(row.expected_status || '').split('|').map((s) => s.trim(
 const expTotal = row.expected_total === '' || row.expected_total == null ? null : Number(row.expected_total);
 const steps = $json.intermediateSteps || [];
 const reply = String($json.output || '');
-const parse = (s) => { if (typeof s !== 'string') return s || {}; try { return JSON.parse(s); } catch (e) { return {}; } };
+// Tool results can arrive as plain JSON or wrapped, e.g. [{"response":"{...}"}]. Unwrap until we reach the object.
+const parse = (v) => {
+  for (let i = 0; i < 6; i++) {
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return {}; } continue; }
+    if (Array.isArray(v)) { v = v[0]; continue; }
+    if (v && typeof v === 'object' && v.status === undefined && v.response !== undefined) { v = v.response; continue; }
+    if (v && typeof v === 'object' && v.status === undefined && typeof v.text === 'string') { v = v.text; continue; }
+    break;
+  }
+  return v && typeof v === 'object' ? v : {};
+};
 const calls = steps.map((s) => ({ tool: s.action.tool, obs: parse(s.observation) }));
 const path = calls.map((c) => c.tool);
 const credits = calls.filter((c) => c.tool === 'issue_credit');
@@ -579,14 +589,17 @@ Paste each into a **new chat**:
 | Symptom | Fix |
 |---|---|
 | *"Credentials not found"* | Model node → Credential → add your key (Step 3) |
-| Error 429 / quota | Wait 30 s, run one case at a time, or switch to `gemini-3.1-flash-lite` |
+| Error 429 / *"too many requests"* | Free keys have a per-minute **and** a per-day limit. Wait a minute and re-run; if it keeps happening, switch the model to a **Flash-Lite** model (higher free limit) or use another key |
 | Agent never calls a tool | Are the tools on the **Tool** port? Are the names exactly as in Step 7? |
 | *"Max iterations reached"* | A tool keeps erroring. Check that the tool code was pasted in full |
 | *"Model not found"* / model list is empty | Open the model node and pick a model from **your** list (names change; any current Flash, mini or Haiku model works) |
 | Agent says it "needs at least one tool" | Add the tools first (Step 7), then test |
+| *"No prompt specified"* in an eval run | Your data table's message column has a different name. Rename it to `test_prompts`, or re-create the table from the CSV in this repo |
+| Node names end in 1, 2 or 3 (`Score1`, `AI Agent2`) | You pasted on top of another workflow. Import into a **new, empty** workflow |
+| Agent mentions items not in this guide (e.g. *Ghee*) | Old tool code. Re-copy the tool code from Step 7 |
 | Says "refunded" when the tool said BLOCKED | Is the system message pasted in full (Step 8)? |
 | `BLOCKED_NOT_ON_ORDER` for an item that is on the order | The agent used a different item name. The description and prompt both say "exactly as get_order returns it". Check they're pasted |
-| Agent gets an empty message in evals | Step 2: the prompt must be the expression `{{ $json.test_prompts \|\| $json.chatInput }}`, and the CSV column must be called `test_prompts` |
+| Agent gets an empty message in evals | Step 2: the prompt must be the expression `{{ $json.test_prompts \|\| $json.message \|\| $json.chatInput }}`, and the CSV column must be called `test_prompts` |
 | Eval results are blank | Check the wires and the table in EvalTrigger **and** Evaluation1 (Steps 14–15) |
 | Score error: *"Referenced node doesn't exist"* | A node name is wrong. It must be exactly `EvalTrigger` or `Score` (Steps 14–15) |
 | Every eval case fails `path_ok` | Return Intermediate Steps must be **on** (Step 5) |
@@ -601,7 +614,7 @@ If your agent doesn't work, import the finished version and compare it with your
 
 1. In n8n, click **Create workflow**.
 2. Open the **⋯** menu (top right) → **Import from File**. Pick `kwik_v1_demo.json` (Breakout 1) or `kwik_v2_eval.json` (Breakout 2).
-3. Open **Google Gemini Chat Model (Brain)** and select **your own** credential, then **pick the model again from the list** (the file remembers a model name your account may not have). Keys are never stored in these files. Using OpenAI or Claude? Delete that node and plug your own model into the Chat Model port.
+3. Open **Google Gemini Chat Model (Brain)** and select **your own** credential, then check the model: the file is set to **gemini-3.1-flash-lite** (fewer "too many requests" errors on free keys). If it isn't in your list, pick any Flash-Lite or Flash model. Keys are never stored in these files. Using OpenAI or Claude? Delete that node and plug your own model into the Chat Model port.
 4. **v2 only:** do Step 13 (create the data table). Then open **EvalTrigger**: set **Source** to **Data table** if it isn't already, and pick `kwik golden set`. Do the same in **Evaluation1**.
 5. Save, then test: Step 9 for v1, Step 16 for v2.
 
