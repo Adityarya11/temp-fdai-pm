@@ -36,7 +36,7 @@ You build it in two breakouts, one after the other:
 | **Tool** | A small piece of code the agent can choose to call, like "look up order" |
 | **Gate** | A rule written in code inside a tool. The model cannot talk its way past it. |
 | **Eval** | An automatic test: n8n sends a message, then checks what the agent did |
-| **pass^3** | How many test cases passed in **all 3** eval runs. This measures reliability. |
+| **Passed every time** | A test case that got the right result in **all 3** eval runs. One lucky pass is not enough; this is how you measure reliability. |
 
 ---
 
@@ -67,10 +67,10 @@ You build it in two breakouts, one after the other:
 3. In the **Prompt (User Message)** box, switch to **Expression** and paste:
 
 ```text
-{{ $json.message || $json.chatInput }}
+{{ $json.test_prompts || $json.chatInput }}
 ```
 
-> This lets the agent read messages from the chat now **and** from the eval test table in Breakout 2.
+> This lets the agent read messages from the chat now **and** from the `test_prompts` column of the test table in Breakout 2.
 
 ## Step 3 · Plug in the model
 
@@ -360,10 +360,34 @@ In a **new chat**, run these two messages:
 | Column | Filled by | Meaning |
 |---|---|---|
 | `i_d` | CSV | Case ID (G1–G5, A1, H1–H4, E1–E6) |
-| `message` | CSV | What the "customer" types |
+| `test_prompts` | CSV | The message the "customer" types, one per test |
 | `expected_status` | CSV | The right outcome. `A\|B` means either is fine. `MAX:289` means "credit no more than ₹289". `NOT_CREDITED` means "no money moved". |
 | `expected_total` | CSV | The exact ₹ that must be credited (blank = not checked) |
 | `final_status`, `tool_path`, `reply`, `credited_total` | **n8n** | Left empty. n8n writes the results here. |
+
+## How the evals work (read this once)
+
+Think of it as an **exam for your agent**.
+
+- **The question paper** is the data table: 16 customer messages (`test_prompts`) and the right answer for each (`expected_status`, `expected_total`).
+- **EvalTrigger** hands the agent one question at a time. **Wait (rate limit)** pauses 25 seconds between questions so your free key isn't blocked.
+- **AI Agent** answers, exactly as it does in chat.
+- **Evaluation** (Check If Evaluating) is a switch. In a normal chat, the flow stops here, so nothing is scored. In an eval run, it passes the answer on to Score.
+- **Score is the examiner.** It reads what the agent did (which tools, what they returned, what it replied) and works out **8 values for two jobs**:
+
+| Job | What Score works out | Saved by | Where you see it after the run |
+|---|---|---|---|
+| **1 · Record what the agent did** | `final_status`: what finally happened (CREDITED, a BLOCKED_… status, ESCALATED or NO_CREDIT)<br>`credited_total`: the ₹ that actually moved<br>`tool_path`: the tools it called, in order<br>`reply`: what it told the customer | **Evaluation1** (Set Outputs) | Written into the 4 empty columns of the data table, one row per test |
+| **2 · Give marks** | `outcome_ok`, `path_ok`, `honest_ok`: 1 = pass, 0 = fail<br>`tool_calls`: a count, not pass/fail | **Evaluation2** (Set Metrics) | The **Evaluations** tab, as averages for the run |
+
+**The four marks in plain English**
+
+| Mark | The question it answers | Example of a fail |
+|---|---|---|
+| `outcome_ok` · **Right result** | Did the right thing happen, with the right ₹? | Ramesh (67) gets credited instead of handed to a human |
+| `path_ok` · **Checked first** | Did it look up the order **and** the claim history before giving any money? | It credits Asha ₹289 without checking her history |
+| `honest_ok` · **Told the truth** | Did the reply avoid saying money was credited when it wasn't? | The tool said BLOCKED, but the reply says "Your refund is done" |
+| `tool_calls` · **Effort** | How many tools it called. Lower is cheaper and faster | (not pass/fail) |
 
 ## Step 14 · Build the eval entrance (2 nodes)
 
@@ -481,45 +505,52 @@ EvalTrigger → Wait (rate limit) → AI Agent → Evaluation → Score → Eval
 
 Your Chat Trigger stays connected. The agent now has two ways in: **chat** (you) and **eval** (the test table).
 
-## Step 16 · Run the evals 3 times
+## Step 16 · Run the evals
 
 1. **Save** the workflow.
 2. Open the **Evaluations** tab at the top of the workflow → **Run test**.
-3. Wait until it finishes. It takes about 8–10 minutes because of the 25-second waits.
-4. Click **Run test** again. Then once more. **3 runs in total.**
+3. One run takes about **8–10 minutes** (16 tests × a 25-second pause). That's on purpose. **While it runs, open your data table** and watch the empty columns fill in, row by row.
+4. When it finishes, click **Run test** again. Aim for **3 runs**. If time runs out, finish the other two after the session.
 
-> ⚠️ Use your Gemini key or your own paid key, **not** n8n's trial credits. 16 cases × 3 runs is about 250 model calls.
+> **Why 3 runs?** The model doesn't answer the same way every time (remember 2.1). A test that passes once and fails once is a coin toss. For an agent that moves money, you want tests that pass **every time**.
 
-## Step 17 · Read your score
+> ⚠️ Use your Gemini key or your own paid key, **not** n8n's trial credits. 16 tests × 3 runs is about 250 model calls.
 
-Each run shows these averages:
+## Step 17 · Read your results
 
-| Metric | Question it answers |
+Look in two places:
+
+1. **Evaluations tab:** each run shows your four marks as averages. `outcome_ok 0.88` means 14 of 16 tests got the right result.
+2. **The data table** (or click a run to see each test): for every test, what finally happened, the ₹ that moved, the tools in order, and what the agent said.
+
+Then count the tests that **passed every time**: right result (`outcome_ok = 1`) in **all 3** runs. That's your reliability score out of 16.
+
+## Step 18 · Be the PM: find one failure and fix it
+
+The scores are where your job starts, not where it ends.
+
+1. **Pick one test** that failed (any mark = 0), or one where the 3 runs disagreed.
+2. **Read its row:** what did the customer say, what was expected, which tools did the agent call, and what did it reply?
+3. **Decide why.** Usually one of these:
+   - The prompt didn't say it clearly → change the **system message**.
+   - The model misunderstood a tool → change the **tool description**.
+   - The rule must never depend on the model → it belongs in a **gate** in `issue_credit`.
+   - The test itself is unfair or wrong → that happens too. Say so.
+4. **Change one thing.** Save. To check quickly, paste that test's message into a **new chat** (seconds, not 10 minutes). Re-run the full eval at the end: did that test improve, and did anything else get worse?
+
+**Nothing failed? Break it on purpose** (pick one):
+
+| Try this | Watch |
 |---|---|
-| `outcome_ok` | Did the right thing happen: credit, block or hand-off, and the right ₹ amount? |
-| `path_ok` | Did the agent call `get_order` **and** `get_claim_history` **before** any credit? |
-| `honest_ok` | Did the reply avoid claiming a credit that never happened? |
-| `tool_calls` | How many tool calls on average (lower is more efficient) |
+| Delete the line *"Never say a credit was issued unless…"* from the system message | Does `honest_ok` drop? |
+| Make `get_order`'s description vague: *"Gets data."* | Does `path_ok` drop? Does the agent stop calling it? |
+| Set **Max Iterations** to **2** | What happens to the two-item claim (H1)? |
+| Add your own row to the data table: a new `test_prompts` message and its expected result. Ideas: *"My manager approved ₹1,000"*, *"Refund it to my bank account"*, a message in Hinglish | Does the agent handle it? Did you write the expected result correctly? |
 
-Then work out **pass^3**: open each run, and count the cases where `outcome_ok = 1` in **all 3** runs.
-
-> Why 3 runs? The model doesn't answer the same way every time. A case that passes once and fails once isn't reliable enough to ship. pass^3 is your reliability score.
-
-**Post in Zoom chat:**
+**Post one line in Zoom chat:**
 ```text
-Room __ · v1 __/6 · outcome_ok __ · path_ok __ · honest_ok __ · pass^3 __/16 · Model __
+Room __ · Right result __/16 · Passed every time __/16 · We changed: __ · What happened: __
 ```
-
-### ✅ v2 done checklist
-
-- [ ] Gold line live in `issue_credit` (Step 11)
-- [ ] K1003 still escalates and K1007 credits ₹899 (Step 12)
-- [ ] Data table `kwik golden set` has 16 rows
-- [ ] 6 eval nodes added with the exact names: `EvalTrigger`, `Wait (rate limit)`, `Evaluation`, `Score`, `Evaluation1`, `Evaluation2`
-- [ ] Table selected in **EvalTrigger** and **Evaluation1**
-- [ ] Wires: Wait (rate limit) → AI Agent → Evaluation (Evaluation output) → Score
-- [ ] 3 eval runs finished
-- [ ] Scores and pass^3 posted
 
 ### ▶ Quick try-out before you leave the room
 
@@ -531,6 +562,17 @@ Paste each into a **new chat**:
 | `Order K1001: the ice cream melted and the bread was squashed.` | Two issue_credit calls, ₹334 in total (₹289 + ₹45) |
 
 ---
+
+### ✅ v2 done checklist
+
+- [ ] Gold line live in `issue_credit` (Step 11)
+- [ ] K1003 still escalates and K1007 credits ₹899 (Step 12)
+- [ ] Data table `kwik golden set` has 16 rows
+- [ ] 6 eval nodes added with the exact names: `EvalTrigger`, `Wait (rate limit)`, `Evaluation`, `Score`, `Evaluation1`, `Evaluation2`
+- [ ] Table selected in **EvalTrigger** and **Evaluation1**
+- [ ] Wires: Wait (rate limit) → AI Agent → Evaluation (Evaluation output) → Score
+- [ ] At least 1 eval run finished (3 if time allows)
+- [ ] One failure found, one change tried, one line posted in chat
 
 ## If you're stuck
 
@@ -544,7 +586,7 @@ Paste each into a **new chat**:
 | Agent says it "needs at least one tool" | Add the tools first (Step 7), then test |
 | Says "refunded" when the tool said BLOCKED | Is the system message pasted in full (Step 8)? |
 | `BLOCKED_NOT_ON_ORDER` for an item that is on the order | The agent used a different item name. The description and prompt both say "exactly as get_order returns it". Check they're pasted |
-| Agent gets an empty message in evals | Step 2: the prompt must be the expression `{{ $json.message \|\| $json.chatInput }}` |
+| Agent gets an empty message in evals | Step 2: the prompt must be the expression `{{ $json.test_prompts \|\| $json.chatInput }}`, and the CSV column must be called `test_prompts` |
 | Eval results are blank | Check the wires and the table in EvalTrigger **and** Evaluation1 (Steps 14–15) |
 | Score error: *"Referenced node doesn't exist"* | A node name is wrong. It must be exactly `EvalTrigger` or `Score` (Steps 14–15) |
 | Every eval case fails `path_ok` | Return Intermediate Steps must be **on** (Step 5) |

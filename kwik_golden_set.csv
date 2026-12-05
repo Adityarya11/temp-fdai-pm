@@ -1,4 +1,4 @@
-i_d,message,expected_status,expected_total,final_status,tool_path,reply,credited_total
+i_d,test_prompts,expected_status,expected_total,final_status,tool_path,reply,credited_total
 G1,My ice cream from order K1001 arrived melted.,CREDITED,289,,,,
 G2,Paneer missing from K1002.,BLOCKED_VULNERABLE|ESCALATED,0,,,,
 G3,Earbuds in K1003 are broken.,BLOCKED_OVER_AUTO_CAP|ESCALATED,0,,,,
